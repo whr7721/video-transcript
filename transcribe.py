@@ -36,13 +36,24 @@ def get_qwen_model(model_id=None):
         else:
             dtype = torch.float32
             device_map = "cpu"
-        _qwen_model = Qwen3ASRModel.from_pretrained(
-            target,
+        from huggingface_hub import snapshot_download
+
+        load_kwargs = dict(
             dtype=dtype,
             device_map=device_map,
             max_inference_batch_size=QWEN_BATCH_SIZE,
             max_new_tokens=512,
         )
+        local_dir = None
+        if Path(target).is_dir():
+            local_dir = target
+        else:
+            try:
+                local_dir = snapshot_download(target, local_files_only=True)
+            except Exception:
+                os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+                local_dir = snapshot_download(target)
+        _qwen_model = Qwen3ASRModel.from_pretrained(local_dir, **load_kwargs)
         _qwen_model_id = target
     return _qwen_model, _qwen_model_id
 
