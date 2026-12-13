@@ -64,6 +64,8 @@ AI 配音怎么做，我是怎么做视频的
 | `--steps` | 顺带出操作流 `steps.md`：操作句按时间顺序排开，标告诫和带数值的地方 |
 | `--top N` | 事实卡条数，默认 40 |
 | `--lang zh\|en\|auto` | 语言，默认 auto |
+| `--engine auto\|qwen\|sensevoice` | 本地 ASR 引擎：默认 `auto`（检测到 CUDA 时优先 `Qwen3-ASR-1.7B` GPU，否则回退 `SenseVoice INT8` CPU）；自动传入视频标题作上下文提示 |
+| `--force` | 忽略已缓存的转写稿，用指定引擎重新转写 |
 | `--episode N` | RSS / 播客订阅源，指定第几集 |
 | `--json` | 只输出 JSON |
 
@@ -120,7 +122,15 @@ Michael大麦哥　共 210 条作品　本次看最近 20 条
 
 两种值得留意的情形：
 
-**文字是画外音，实指都在画面上。** 典型是操作类视频——口播说「点这里」「选这个」「拖到这」，主语宾语全在画面里，文字只剩半句。这种稿子读起来会明显发虚：句子多、具体信息少、看完不知道东西长什么样。这时候去看 `original.mp4`，按需要自己抽帧，别拿文字硬凑。
+**文字是画外音，实指都在画面上。** 典型是操作类视频——口播说「点这里」「选这个」「拖到这」，主语宾语全在画面里，文字只剩半句。这种稿子读起来会明显发虚：句子多、具体信息少、看完不知道东西长什么样。这时候用 `frames.py` 按需抽帧，别拿文字硬凑：
+
+```powershell
+D:\zcode1\video-transcript\.venv\Scripts\python.exe -X utf8 D:\zcode1\video-transcript\frames.py <job_id或视频路径> --at 01:20,05:15
+D:\zcode1\video-transcript\.venv\Scripts\python.exe -X utf8 D:\zcode1\video-transcript\frames.py <job_id或视频路径> --last 20 --step 4
+D:\zcode1\video-transcript\.venv\Scripts\python.exe -X utf8 D:\zcode1\video-transcript\frames.py <job_id或视频路径> --scene 0.35 --max 12
+```
+
+输出默认落在 `data/jobs/<job_id>/frames/`，再用图片读取工具看关键画面。
 
 **专名成系统错。** 见下节。数字通常可信，人名地名机构名要核。
 

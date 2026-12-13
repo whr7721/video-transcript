@@ -186,7 +186,7 @@ def add(args, progress=lambda **f: None):
     kind,episode,ident,local=(plan[k] for k in ('kind','episode','ident','local'))
     directory = store.DATA / 'jobs' / ident
     directory.mkdir(parents=True, exist_ok=True)
-    if (directory / 'transcript.json').exists():
+    if (directory / 'transcript.json').exists() and not getattr(args, 'force', False):
         if getattr(args,'diarize',False) or getattr(args,'speakers',0):
             cached=json.loads((directory/'transcript.json').read_text(encoding='utf8'))
             if not cached.get('diarization_version') and not cached.get('diarization_notice'):
@@ -224,7 +224,14 @@ def add(args, progress=lambda **f: None):
         audio = directory / 'audio.wav'
         extract_audio(local, audio)
         progress(stage='transcribing',message='正在本地转写')
-        result = local_transcribe(audio, directory / 'local_chunks', lambda fraction,count,text: progress(stage='transcribing',progress=fraction,segment_count=count), language=args.language)
+        result = local_transcribe(
+            audio,
+            directory / 'local_chunks',
+            lambda fraction,count,text: progress(stage='transcribing',progress=fraction,segment_count=count),
+            language=args.language,
+            engine=getattr(args, 'engine', 'auto'),
+            context=local.stem,
+        )
         metadata.update(title=local.stem, duration=duration, sourceUrl=None, original_name=local.name)
     elif kind in INGESTERS:
         task['url']=args.url  # A fresh signed share URL can retry the same stable note identity.
@@ -268,7 +275,14 @@ def add(args, progress=lambda **f: None):
             audio = directory / 'audio.wav'
             extract_audio(media, audio)
             progress(stage='transcribing',message='正在本地转写')
-            result = local_transcribe(audio, directory / 'local_chunks', lambda fraction,count,text: progress(stage='transcribing',progress=fraction,segment_count=count), language=args.language)
+            result = local_transcribe(
+                audio,
+                directory / 'local_chunks',
+                lambda fraction,count,text: progress(stage='transcribing',progress=fraction,segment_count=count),
+                language=args.language,
+                engine=getattr(args, 'engine', 'auto'),
+                context=metadata.get('title'),
+            )
             metadata['duration'] = duration
     if getattr(args,'diarize',False) or getattr(args,'speakers',0):
         if str(result.get('engine','')).startswith(('publisher','bilibili')) or result.get('timing_precision')=='none':

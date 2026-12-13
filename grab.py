@@ -6,7 +6,7 @@
 转完打印：标题、时长、字数、文字长什么样、转写稿在哪、视频在哪。
 剩下的事（摘要、二创、判断值不值得做、要不要抽帧看画面）读文字和视频之后自己决定。
 
-转写在本机完成（SenseVoice INT8，约 30 倍实时，零费用）。
+转写在本机完成（默认 auto：有 CUDA 时优先 Qwen3-ASR-1.7B GPU，否则回退 SenseVoice INT8 CPU，零费用）。
 """
 import argparse
 import contextlib
@@ -20,10 +20,11 @@ sys.path.insert(0, str(ROOT))
 import facts  # noqa: E402
 
 
-def grab(url, language="auto", episode=None, *, episode_guid=None, episode_id=None, episode_snapshot=None):
+def grab(url, language="auto", episode=None, *, engine="auto", force=False, episode_guid=None, episode_id=None, episode_snapshot=None):
     import link_ingest
 
     args = argparse.Namespace(url=url, language=language, episode=episode,
+                              engine=engine, force=force,
                               diarize=False, speakers=0, summarize=False,
                               episode_guid=episode_guid, episode_id=episode_id,
                               episode_snapshot=episode_snapshot)
@@ -106,12 +107,15 @@ def main(argv=None):
     parser.add_argument("--steps", action="store_true", help="顺带生成操作流 steps.md")
     parser.add_argument("--top", type=int, default=40, help="事实卡条数，默认 40")
     parser.add_argument("--lang", default="auto", choices=["auto", "zh", "en", "ja", "ko", "yue"])
+    parser.add_argument("--engine", default="auto", choices=["auto", "qwen", "sensevoice"],
+                        help="本地 ASR 引擎：auto（有 CUDA 优先 Qwen3-ASR）、qwen、sensevoice")
+    parser.add_argument("--force", action="store_true", help="忽略缓存，用指定引擎重新转写")
     parser.add_argument("--episode", type=int, help="RSS / 播客：第几集")
     parser.add_argument("--json", action="store_true", help="只输出 JSON")
     args = parser.parse_args(argv)
 
     guard_url(args.url)
-    ident = grab(args.url, args.lang, args.episode)
+    ident = grab(args.url, args.lang, args.episode, engine=args.engine, force=args.force)
 
     import store
     directory = Path(store.DATA) / "jobs" / ident
