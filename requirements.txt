@@ -9,5 +9,5 @@ beautifulsoup4==4.15.0
 feedparser==6.0.14
 yt-dlp==2026.10.26
 yt-dlp-ejs==0.8.0
-# Optional GPU ASR backend (Qwen3-ASR-1.7B, auto-enabled when CUDA is available):
+# Local ASR backend (Qwen3-ASR-1.7B on PyTorch CUDA):
 # pip install --index-url https://download.pytorch.org/whl/cu124 torch torchaudio && pip install qwen-asr

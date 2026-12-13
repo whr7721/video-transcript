@@ -9,8 +9,6 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-MODEL = ROOT / "models" / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
-MODEL_VERSION = "sensevoice-int8-20240717-vad-v1"
 QWEN_DEFAULT_MODEL = "Qwen/Qwen3-ASR-1.7B"
 QWEN_BATCH_SIZE = 4
 _QWEN_LANG_MAP = {
@@ -21,31 +19,8 @@ _QWEN_LANG_MAP = {
     "ko": "Korean",
     "yue": "Cantonese",
 }
-_recognizer = None
 _qwen_model = None
 _qwen_model_id = None
-
-
-def _qwen_available():
-    try:
-        import torch
-        import qwen_asr  # noqa: F401
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
-
-
-def resolve_engine(engine="auto"):
-    selected = (engine or "auto").strip().lower()
-    if selected == "auto":
-        env_engine = os.environ.get("SHIWEN_ASR_ENGINE", "").strip().lower()
-        if env_engine in {"qwen", "sensevoice"}:
-            selected = env_engine
-        else:
-            selected = "qwen" if _qwen_available() else "sensevoice"
-    if selected not in {"qwen", "sensevoice"}:
-        raise ValueError(f"不支持的本地 ASR 引擎：{engine}（可选 auto / qwen / sensevoice）")
-    return selected
 
 
 def get_qwen_model(model_id=None):
@@ -70,22 +45,6 @@ def get_qwen_model(model_id=None):
         )
         _qwen_model_id = target
     return _qwen_model, _qwen_model_id
-
-
-def get_recognizer(language="zh"):
-    global _recognizer
-    if language not in {"auto","zh","en","ja","ko","yue"}:
-        raise ValueError("不支持的识别语言")
-    if _recognizer is None or getattr(get_recognizer, "language", None) != language:
-        if not (MODEL / "model.int8.onnx").exists():
-            raise RuntimeError("本地模型未就绪，请按当前版本 README 准备模型文件。")
-        import sherpa_onnx
-        _recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-            model=str(MODEL / "model.int8.onnx"), tokens=str(MODEL / "tokens.txt"),
-            num_threads=4, use_itn=True, language=language, provider="cpu", debug=False,
-        )
-        get_recognizer.language = language
-    return _recognizer
 
 
 def clean_text(text):
@@ -152,7 +111,7 @@ def _extract_vad_chunks(audio):
     return chunks, frames
 
 
-def _transcribe_qwen(audio, cache_dir, progress, language="auto", context=None):
+def local_transcribe(audio, cache_dir, progress, language="auto", *, context=None):
     import torch
     from store import atomic_json
 
@@ -229,74 +188,6 @@ def _transcribe_qwen(audio, cache_dir, progress, language="auto", context=None):
     if ctx:
         result["context"] = ctx
     return result
-
-
-def local_transcribe(audio, cache_dir, progress, language="zh", *, engine="auto", context=None):
-    if resolve_engine(engine) == "qwen":
-        return _transcribe_qwen(audio, cache_dir, progress, language=language, context=context)
-
-    import sherpa_onnx
-    recognizer = get_recognizer() if language == 'zh' else get_recognizer(language)
-    config = sherpa_onnx.VadModelConfig()
-    config.silero_vad.model = str(ROOT / "models" / "silero_vad.onnx")
-    config.silero_vad.threshold = 0.35
-    config.silero_vad.min_silence_duration = 0.45
-    config.silero_vad.min_speech_duration = 0.15
-    config.silero_vad.max_speech_duration = 20
-    config.sample_rate = 16000
-    config.num_threads = 1
-    vad = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=60)
-    window = config.silero_vad.window_size
-    cache_dir.mkdir(exist_ok=True)
-    segments = []
-    reused = 0
-    started = time.perf_counter()
-    with wave.open(str(audio), "rb") as reader:
-        if (reader.getframerate(), reader.getnchannels(), reader.getsampwidth()) != (16000, 1, 2):
-            raise RuntimeError("音频预处理格式不正确。")
-        frames = reader.getnframes()
-        processed = 0
-
-        def drain():
-            nonlocal reused
-            while not vad.empty():
-                speech = vad.front
-                start = int(speech.start)
-                samples = np.array(speech.samples, dtype=np.float32)
-                end = start + len(samples)
-                fingerprint = hashlib.sha256(samples.tobytes() + MODEL_VERSION.encode() + (language.encode() if language != 'zh' else b'')).hexdigest()[:16]
-                cache = cache_dir / f"{start}-{end}-{fingerprint}.json"
-                if cache.exists():
-                    segment = json.loads(cache.read_text(encoding="utf-8"))
-                    reused += 1
-                else:
-                    stream = recognizer.create_stream()
-                    stream.accept_waveform(16000, samples)
-                    recognizer.decode_stream(stream)
-                    segment = {"start": round(start / 16000, 3), "end": round(end / 16000, 3),
-                               "text": clean_text(stream.result.text), "timing_source": "vad_segment"}
-                    from store import atomic_json
-                    atomic_json(cache, segment)
-                segments.append(segment)
-                vad.pop()
-                progress(min(processed / frames, 1), len(segments), paragraphs(segments))
-
-        while True:
-            data = reader.readframes(window)
-            if not data:
-                break
-            samples = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
-            processed += len(samples)
-            vad.accept_waveform(samples)
-            drain()
-        vad.flush()
-        drain()
-    text = paragraphs(segments)
-    if len(text.strip()) < 2:
-        raise RuntimeError("未识别到可用讲话内容，请检查原视频是否有语音。")
-    return {"text": text, "segments": segments, "engine": "SenseVoice INT8 · 本地 CPU",
-            "model_version": MODEL_VERSION, "asr_seconds": round(time.perf_counter() - started, 2),
-            "segments_reused": reused, "timing_precision": "语音段边界，非精准词级字幕"}
 
 
 def cloud_transcribe(audio, cache_dir, progress, key):

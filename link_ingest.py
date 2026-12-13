@@ -229,7 +229,6 @@ def add(args, progress=lambda **f: None):
             directory / 'local_chunks',
             lambda fraction,count,text: progress(stage='transcribing',progress=fraction,segment_count=count),
             language=args.language,
-            engine=getattr(args, 'engine', 'auto'),
             context=local.stem,
         )
         metadata.update(title=local.stem, duration=duration, sourceUrl=None, original_name=local.name)
@@ -280,7 +279,6 @@ def add(args, progress=lambda **f: None):
                 directory / 'local_chunks',
                 lambda fraction,count,text: progress(stage='transcribing',progress=fraction,segment_count=count),
                 language=args.language,
-                engine=getattr(args, 'engine', 'auto'),
                 context=metadata.get('title'),
             )
             metadata['duration'] = duration

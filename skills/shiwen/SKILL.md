@@ -64,8 +64,7 @@ AI 配音怎么做，我是怎么做视频的
 | `--steps` | 顺带出操作流 `steps.md`：操作句按时间顺序排开，标告诫和带数值的地方 |
 | `--top N` | 事实卡条数，默认 40 |
 | `--lang zh\|en\|auto` | 语言，默认 auto |
-| `--engine auto\|qwen\|sensevoice` | 本地 ASR 引擎：默认 `auto`（检测到 CUDA 时优先 `Qwen3-ASR-1.7B` GPU，否则回退 `SenseVoice INT8` CPU）；自动传入视频标题作上下文提示 |
-| `--force` | 忽略已缓存的转写稿，用指定引擎重新转写 |
+| `--force` | 忽略已缓存的转写稿，用 `Qwen3-ASR-1.7B` 重新转写 |
 | `--episode N` | RSS / 播客订阅源，指定第几集 |
 | `--json` | 只输出 JSON |
 
