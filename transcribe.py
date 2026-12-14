@@ -10,7 +10,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 QWEN_DEFAULT_MODEL = "Qwen/Qwen3-ASR-1.7B"
-QWEN_BATCH_SIZE = 4
+QWEN_BATCH_SIZE = max(1, int(os.environ.get("SHIWEN_BATCH_SIZE", "2")))
 _QWEN_LANG_MAP = {
     "auto": None,
     "zh": "Chinese",
@@ -165,12 +165,29 @@ def local_transcribe(audio, cache_dir, progress, language="auto", *, context=Non
     for offset in range(0, len(pending), QWEN_BATCH_SIZE):
         batch = pending[offset:offset + QWEN_BATCH_SIZE]
         audio_inputs = [(item[3], 16000) for item in batch]
-        results = model.transcribe(
-            audio=audio_inputs,
-            context=ctx,
-            language=qwen_lang,
-            return_time_stamps=False,
-        )
+        try:
+            results = model.transcribe(
+                audio=audio_inputs,
+                context=ctx,
+                language=qwen_lang,
+                return_time_stamps=False,
+            )
+        except RuntimeError as exc:
+            if "out of memory" not in str(exc).lower() or len(batch) == 1:
+                raise
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            results = []
+            for item in batch:
+                res_one = model.transcribe(
+                    audio=[(item[3], 16000)],
+                    context=ctx,
+                    language=qwen_lang,
+                    return_time_stamps=False,
+                )
+                results.extend(res_one)
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
         for (idx, start, end, _samples, cache), res in zip(batch, results):
             segment = {
                 "start": round(start / 16000, 3),
@@ -181,6 +198,8 @@ def local_transcribe(audio, cache_dir, progress, language="auto", *, context=Non
             atomic_json(cache, segment)
             segments[idx] = segment
             done += 1
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         progress(min(done / total, 1), done, paragraphs([s for s in segments if s]))
 
     segments = [s for s in segments if s]
